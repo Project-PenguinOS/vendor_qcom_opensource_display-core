@@ -43,6 +43,7 @@
 #include <utils/utils.h>
 
 #include <algorithm>
+#include <fstream>
 #include <functional>
 #include <iomanip>
 #include <map>
@@ -1641,11 +1642,51 @@ void DisplayBuiltIn::UpdateDisplayModeParams() {
   }
 }
 
+// The panel only takes the one-pulse switch while it is on.
+static const char *kOnePulseNode = "/sys/kernel/oplus_display/pwm_onepulse";
+
+void DisplayBuiltIn::SuspendOnePulseForDoze(DisplayState current, DisplayState next) {
+  if (current != kStateOn || (next != kStateDoze && next != kStateDozeSuspend)) {
+    return;
+  }
+  std::ifstream in(kOnePulseNode);
+  std::string value;
+  if (!in.is_open() || !std::getline(in, value) || value.rfind("1", 0) != 0) {
+    return;
+  }
+  std::ofstream out(kOnePulseNode);
+  out << "0";
+  out.close();
+  if (out.fail()) {
+    DLOGW("Could not turn one-pulse PWM off for doze");
+    return;
+  }
+  onepulse_suspended_ = true;
+  DLOGI("One-pulse PWM off for doze");
+}
+
+void DisplayBuiltIn::ResumeOnePulseAfterDoze(DisplayState next) {
+  if (!onepulse_suspended_ || next != kStateOn) {
+    return;
+  }
+  onepulse_suspended_ = false;
+  std::ofstream out(kOnePulseNode);
+  out << "1";
+  out.close();
+  if (out.fail()) {
+    DLOGW("Could not turn one-pulse PWM back on");
+    return;
+  }
+  DLOGI("One-pulse PWM back on");
+}
+
 DisplayError DisplayBuiltIn::SetDisplayState(DisplayState state, bool teardown,
                                              shared_ptr<Fence> *release_fence) {
   ClientLock lock(disp_mutex_);
   DisplayError error = kErrorNone;
   HWDisplayMode panel_mode = client_ctx_.hw_panel_info.mode;
+
+  SuspendOnePulseForDoze(state_, state);
 
   if ((state == kStateOn) && deferred_config_.IsDeferredState()) {
     SetDeferredFpsConfig();
@@ -1662,6 +1703,8 @@ DisplayError DisplayBuiltIn::SetDisplayState(DisplayState state, bool teardown,
   if (error != kErrorNone) {
     return error;
   }
+
+  ResumeOnePulseAfterDoze(state);
 
   if (secure_event_ == kTUITransitionEnd && state == kStateOff) {
     error = SetPanelBrightness(cached_brightness_, true);

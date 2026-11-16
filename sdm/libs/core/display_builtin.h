@@ -411,6 +411,9 @@ class DisplayBuiltIn : public DisplayBase,
   struct timespec idle_timer_start_;
   std::shared_ptr<DemuraIntf> demura_ = nullptr;
   bool demuratn_enabled_ = false;
+  bool onepulse_suspended_ = false;
+  void SuspendOnePulseForDoze(DisplayState current, DisplayState next);
+  void ResumeOnePulseAfterDoze(DisplayState next);
   std::shared_ptr<DemuraTnCoreUvmIntf> demuratn_ = nullptr;
   uint64_t panel_id_;
   std::vector<Layer> demura_layer_ = {};
